@@ -186,11 +186,13 @@ model Order {
 /// 互换表 - 记录以物换物的请求信息
 /// 当用户想用自己的物品换取他人的物品时,创建互换请求
 model Exchange {
-  id        Int            @id @default(autoincrement()) // 互换请求唯一标识
-  message   String?        @db.Text                       // 互换说明,描述为什么想互换
-  status    ExchangeStatus @default(PENDING)              // 互换状态
-  createdAt DateTime       @default(now()) @map("created_at")
-  updatedAt DateTime       @updatedAt @map("updated_at")
+  id                  Int            @id @default(autoincrement()) // 互换请求唯一标识
+  message             String?        @db.Text                       // 互换说明,描述为什么想互换
+  status              ExchangeStatus @default(PENDING)              // 互换状态
+  requesterConfirmed  Boolean        @default(false) @map("requester_confirmed") // 请求方是否已确认完成
+  ownerConfirmed      Boolean        @default(false) @map("owner_confirmed")     // 物品主人是否已确认完成
+  createdAt           DateTime       @default(now()) @map("created_at")
+  updatedAt           DateTime       @updatedAt @map("updated_at")
 
   // 外键关联 - 互换涉及请求者、物品主人,以及双方的物品
   requesterId     Int  @map("requester_id")      // 请求者ID(发起互换的人)
