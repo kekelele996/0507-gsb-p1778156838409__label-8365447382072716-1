@@ -224,43 +224,68 @@ export class ExchangeService {
    * @param userId - 当前用户ID
    */
   async complete(exchangeId: number, userId: number) {
-    const exchange = await this.prisma.exchange.findUnique({
-      where: { id: exchangeId },
-    });
-
-    if (!exchange) {
-      throw new NotFoundException('互换请求不存在');
-    }
-
-    // 只有双方参与者可以确认
-    if (exchange.requesterId !== userId && exchange.ownerId !== userId) {
-      throw new ForbiddenException('无权操作此互换请求');
-    }
-
-    if (exchange.status !== ExchangeStatus.ACCEPTED) {
-      throw new BadRequestException('互换请求状态不正确');
-    }
-
-    // 使用事务完成互换
     return this.prisma.$transaction(async (prisma) => {
-      const updatedExchange = await prisma.exchange.update({
+      const exchange = await prisma.exchange.findUnique({
+        where: { id: exchangeId },
+      });
+
+      if (!exchange) {
+        throw new NotFoundException('互换请求不存在');
+      }
+
+      if (exchange.requesterId !== userId && exchange.ownerId !== userId) {
+        throw new ForbiddenException('无权操作此互换请求');
+      }
+
+      if (exchange.status !== ExchangeStatus.ACCEPTED) {
+        throw new BadRequestException('互换请求状态不正确');
+      }
+
+      const isRequester = exchange.requesterId === userId;
+      const isOwner = exchange.ownerId === userId;
+
+      if (isRequester && exchange.requesterConfirmed) {
+        throw new BadRequestException('您已确认完成，请等待对方确认');
+      }
+
+      if (isOwner && exchange.ownerConfirmed) {
+        throw new BadRequestException('您已确认完成，请等待对方确认');
+      }
+
+      const confirmUpdate = isRequester
+        ? { requesterConfirmed: true }
+        : { ownerConfirmed: true };
+
+      const afterConfirm = await prisma.exchange.update({
+        where: { id: exchangeId },
+        data: confirmUpdate,
+      });
+
+      const bothConfirmed =
+        afterConfirm.requesterConfirmed && afterConfirm.ownerConfirmed;
+
+      if (!bothConfirmed) {
+        return afterConfirm;
+      }
+
+      const completedExchange = await prisma.exchange.update({
         where: { id: exchangeId },
         data: { status: ExchangeStatus.COMPLETED },
       });
 
-      // 将双方物品状态改为已售出
       await prisma.item.updateMany({
-        where: { id: { in: [exchange.requesterItemId, exchange.ownerItemId] } },
+        where: {
+          id: { in: [exchange.requesterItemId, exchange.ownerItemId] },
+        },
         data: { status: ItemStatus.SOLD },
       });
 
-      // 增加双方信用分
       await prisma.user.updateMany({
         where: { id: { in: [exchange.requesterId, exchange.ownerId] } },
         data: { creditScore: { increment: 5 } },
       });
 
-      return updatedExchange;
+      return completedExchange;
     });
   }
 }
