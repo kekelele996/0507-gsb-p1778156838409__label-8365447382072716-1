@@ -232,7 +232,6 @@ export class ExchangeService {
       throw new NotFoundException('互换请求不存在');
     }
 
-    // 只有双方参与者可以确认
     if (exchange.requesterId !== userId && exchange.ownerId !== userId) {
       throw new ForbiddenException('无权操作此互换请求');
     }
@@ -241,26 +240,49 @@ export class ExchangeService {
       throw new BadRequestException('互换请求状态不正确');
     }
 
-    // 使用事务完成互换
+    const isRequester = exchange.requesterId === userId;
+
+    if (isRequester && exchange.requesterConfirmed) {
+      throw new BadRequestException('您已确认过，请等待对方确认');
+    }
+    if (!isRequester && exchange.ownerConfirmed) {
+      throw new BadRequestException('您已确认过，请等待对方确认');
+    }
+
+    const confirmedField = isRequester ? 'requesterConfirmed' : 'ownerConfirmed';
+
     return this.prisma.$transaction(async (prisma) => {
       const updatedExchange = await prisma.exchange.update({
         where: { id: exchangeId },
-        data: { status: ExchangeStatus.COMPLETED },
+        data: { [confirmedField]: true },
       });
 
-      // 将双方物品状态改为已售出
-      await prisma.item.updateMany({
-        where: { id: { in: [exchange.requesterItemId, exchange.ownerItemId] } },
-        data: { status: ItemStatus.SOLD },
-      });
+      if (updatedExchange.requesterConfirmed && updatedExchange.ownerConfirmed) {
+        await prisma.exchange.update({
+          where: { id: exchangeId },
+          data: { status: ExchangeStatus.COMPLETED },
+        });
 
-      // 增加双方信用分
-      await prisma.user.updateMany({
-        where: { id: { in: [exchange.requesterId, exchange.ownerId] } },
-        data: { creditScore: { increment: 5 } },
-      });
+        await prisma.item.updateMany({
+          where: { id: { in: [exchange.requesterItemId, exchange.ownerItemId] } },
+          data: { status: ItemStatus.SOLD },
+        });
 
-      return updatedExchange;
+        await prisma.user.updateMany({
+          where: { id: { in: [exchange.requesterId, exchange.ownerId] } },
+          data: { creditScore: { increment: 5 } },
+        });
+      }
+
+      return prisma.exchange.findUnique({
+        where: { id: exchangeId },
+        include: {
+          requester: { select: { id: true, nickname: true, avatar: true } },
+          owner: { select: { id: true, nickname: true, avatar: true } },
+          requesterItem: { select: { id: true, title: true, images: true, price: true } },
+          ownerItem: { select: { id: true, title: true, images: true, price: true } },
+        },
+      });
     });
   }
 }

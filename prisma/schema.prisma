@@ -189,6 +189,8 @@ model Exchange {
   id        Int            @id @default(autoincrement()) // 互换请求唯一标识
   message   String?        @db.Text                       // 互换说明,描述为什么想互换
   status    ExchangeStatus @default(PENDING)              // 互换状态
+  requesterConfirmed Boolean @default(false) @map("requester_confirmed") // 请求者是否已确认完成
+  ownerConfirmed     Boolean @default(false) @map("owner_confirmed")     // 物品主人是否已确认完成
   createdAt DateTime       @default(now()) @map("created_at")
   updatedAt DateTime       @updatedAt @map("updated_at")
 
